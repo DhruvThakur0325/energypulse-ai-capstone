@@ -27,3 +27,6 @@ See `tests/test_cases.md` for 5 realistic test scenarios covering normal usage, 
 ## Known Limitations & Future Enhancements
 - Uses a synthetic 7-day dataset by default (custom CSV upload is supported).
 - Future scope: Live IoT/BMS sensor ingestion via MQTT, weather API integration, and automated forecasting models.
+
+## Repository
+https://github.com/DhruvThakur0325/energypulse-ai-capstone
