@@ -30,3 +30,17 @@ See `tests/test_cases.md` for 5 realistic test scenarios covering normal usage, 
 
 ## Repository
 https://github.com/DhruvThakur0325/energypulse-ai-capstone
+
+## Architecture & Optimization Modes
+- **Multi-Agent Workflow:** Monitoring & anomaly detection, `HVACOptimizationAgent`, validation guardrails, and workflow trace/memory in Streamlit.
+- **LLM + Grounded Rules:** Uses Groq (`openai/gpt-oss-20b`) with `max_tokens=1024` for executive recommendations, paired with ASHRAE/operational guidelines.
+- **Deterministic Fallback:** Automatically falls back to the rule engine if `GROQ_API_KEY` is unset or a request/response fails, logging the exception to stdout.
+
+## Setup & Deployment
+1. Copy `.env.example` to `.env` and set `GROQ_API_KEY`.
+2. Install dependencies: `pip install -r requirements.txt`
+3. Run locally: `streamlit run app.py`
+4. On Streamlit Community Cloud, add `GROQ_API_KEY` under **App settings → Secrets** (never commit `.env`).
+
+## Human-in-the-Loop Review
+- Flags lab zones and `HIGH` severity anomalies for Facility Manager approval before execution, with Approve and Reject/Defer controls persisting in session state.
