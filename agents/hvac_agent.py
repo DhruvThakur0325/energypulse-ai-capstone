@@ -15,16 +15,24 @@ class HVACOptimizationAgent:
             from groq import Groq
             client = Groq(api_key=api_key)
             resp = client.chat.completions.create(
-                model="llama-3.1-8b-instant",
+                model="openai/gpt-oss-20b",
                 messages=[
-                    {"role": "system", "content": "You are a concise commercial building energy engineer. Give 2-3 bullet recommendations grounded in the provided data only."},
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a concise commercial building energy engineer. "
+                            "Give 2-3 bullet recommendations grounded in the provided data only."
+                        ),
+                    },
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.2,
-                max_tokens=220,
+                max_tokens=1024,
             )
-            return resp.choices[0].message.content
-        except Exception:
+            content = (resp.choices[0].message.content or "").strip()
+            return content or None
+        except Exception as exc:
+            print(f"[HVACOptimizationAgent] Groq fallback: {type(exc).__name__}: {exc}")
             return None
 
     def run(self, monitoring_output: dict) -> dict:
