@@ -35,7 +35,7 @@ class HVACOptimizationAgent:
             print(f"[HVACOptimizationAgent] Groq fallback: {type(exc).__name__}: {exc}")
             return None
 
-    def run(self, monitoring_output: dict) -> dict:
+    def run(self, monitoring_output: dict, force_fallback: bool = False) -> dict:
         anomalies = monitoring_output["anomalies_df"]
         recommendations = []
 
@@ -67,7 +67,7 @@ class HVACOptimizationAgent:
                 f"Worst zone: {monitoring_output['worst_zone']}. "
                 f"Zone issues: {[(r['zone'], r['anomaly_hours'], r['avg_occupancy_pct']) for r in recommendations]}"
             )
-            llm_summary = self._call_llm_optional(summary_prompt)
+            llm_summary = None if force_fallback else self._call_llm_optional(summary_prompt)
 
         return {
             "agent": self.role,

@@ -16,6 +16,7 @@ class EnergyCoordinator:
         occ_threshold: int = 20,
         hvac_reduction_pct: float = 0.25,
         lighting_reduction_pct: float = 0.40,
+        force_fallback: bool = False,
     ) -> dict:
         trace = []
 
@@ -24,7 +25,7 @@ class EnergyCoordinator:
         trace.append(f"1. {self.monitoring.role}: Scanned {mon_out['total_records']} records; found {mon_out['anomaly_count']} anomalies.")
 
         # Step 2: Optimize HVAC & Lighting
-        opt_out = self.hvac.run(mon_out)
+        opt_out = self.hvac.run(mon_out, force_fallback=force_fallback)
         trace.append(f"2. {self.hvac.role}: Generated {len(opt_out['recommendations'])} zone action plans ({opt_out['mode']}).")
 
         # Step 3: Simulate Savings & Validate Guardrails

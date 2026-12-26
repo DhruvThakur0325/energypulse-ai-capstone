@@ -1,0 +1,121 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import pandas as pd
+
+from tools.energy_tools import detect_energy_anomalies
+from tools.savings_tracker import (
+    compare_savings_periods,
+    load_savings_history,
+    save_savings_comparison,
+)
+
+
+def _period(rows):
+    return pd.DataFrame(
+        rows,
+        columns=[
+            "timestamp",
+            "zone",
+            "occupancy_pct",
+            "outside_temp_c",
+            "hvac_setpoint_c",
+            "hvac_kwh",
+            "lighting_kwh",
+            "equipment_kwh",
+            "total_kwh",
+        ],
+    )
+
+
+def _comparison_periods():
+    baseline = _period([
+        ("2026-01-01 00:00", "Office", 10, 20, 24, 40, 10, 50, 100),
+        ("2026-01-01 00:00", "Lobby", 50, 20, 24, 10, 10, 30, 50),
+        ("2026-01-02 00:00", "Office", 10, 20, 24, 40, 10, 50, 100),
+        ("2026-01-02 00:00", "Lobby", 50, 20, 24, 10, 10, 30, 50),
+    ])
+    post = _period([
+        ("2026-02-01 00:00", "Office", 10, 20, 24, 30, 10, 40, 80),
+        ("2026-02-01 00:00", "Lobby", 50, 20, 24, 10, 10, 30, 50),
+    ])
+    return baseline, post
+
+
+class AnomalyEvidenceTests(unittest.TestCase):
+    def test_low_occupancy_anomaly_includes_trigger_and_thresholds(self):
+        df = _period([
+            ("2026-01-01 00:00", "Office", 10, 20, 24, 5, 2, 3, 10),
+            ("2026-01-01 01:00", "Office", 10, 20, 24, 10, 5, 5, 20),
+        ])
+
+        anomaly = detect_energy_anomalies(df).iloc[0]
+
+        self.assertEqual(anomaly["trigger_reason"], "Low occupancy with high energy use")
+        self.assertEqual(anomaly["low_occupancy_threshold_pct"], 20)
+        self.assertAlmostEqual(anomaly["low_occupancy_load_threshold_kwh"], 17.25)
+        self.assertEqual(anomaly["z_score_threshold"], 1.8)
+
+    def test_high_z_score_anomaly_explains_rule(self):
+        df = _period([
+            (f"2026-01-01 {hour:02}:00", "Office", 80, 20, 24, kwh, 0, 0, kwh)
+            for hour, kwh in enumerate([1, 1, 1, 1, 1, 30])
+        ])
+
+        anomalies = detect_energy_anomalies(df)
+
+        self.assertIn("High z-score", anomalies["trigger_reason"].tolist())
+
+
+class MeasuredSavingsTests(unittest.TestCase):
+    def test_comparison_normalizes_by_observed_days_and_includes_zones(self):
+        baseline, post = _comparison_periods()
+
+        comparison = compare_savings_periods(baseline, post)
+
+        self.assertEqual(comparison["baseline_days"], 2)
+        self.assertEqual(comparison["post_days"], 1)
+        self.assertEqual(comparison["baseline_daily_kwh"], 150)
+        self.assertEqual(comparison["post_daily_kwh"], 130)
+        self.assertEqual(comparison["predicted_savings_daily_kwh"], 14)
+        self.assertEqual(comparison["measured_savings_daily_kwh"], 20)
+        office = next(row for row in comparison["zone_breakdown"] if row["zone"] == "Office")
+        self.assertEqual(office["measured_savings_daily_kwh"], 20)
+
+    def test_comparison_rejects_different_zone_sets(self):
+        baseline, post = _comparison_periods()
+        post = post[post["zone"] == "Office"]
+
+        with self.assertRaisesRegex(ValueError, "same zones"):
+            compare_savings_periods(baseline, post)
+
+    def test_comparison_rejects_missing_zone_day(self):
+        baseline, post = _comparison_periods()
+        baseline = baseline.drop(index=1)
+
+        with self.assertRaisesRegex(ValueError, "every zone on every observed date"):
+            compare_savings_periods(baseline, post)
+
+    def test_comparison_history_persists_summary_and_zone_details(self):
+        baseline, post = _comparison_periods()
+        comparison = compare_savings_periods(baseline, post)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "history.sqlite3"
+            comparison_id = save_savings_comparison(
+                comparison,
+                reviewer="Facility Manager",
+                note="Reviewed",
+                db_path=db_path,
+            )
+            history = load_savings_history(db_path)
+
+        self.assertEqual(history[0]["id"], comparison_id)
+        self.assertEqual(history[0]["reviewer"], "Facility Manager")
+        self.assertEqual(history[0]["measured_savings_daily_kwh"], 20)
+        self.assertEqual(len(history[0]["zone_breakdown"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

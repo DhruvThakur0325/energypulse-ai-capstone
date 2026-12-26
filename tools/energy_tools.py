@@ -36,9 +36,27 @@ def detect_energy_anomalies(df: pd.DataFrame, occ_threshold: int = 20, z_thresho
     data["z_score"] = ((data["total_kwh"] - mean_kwh) / std_kwh).round(2)
     data["kwh_per_occ"] = (data["total_kwh"] / data["occupancy_pct"].replace(0, 1)).round(2)
 
-    data["is_anomaly"] = (
-        ((data["occupancy_pct"] <= occ_threshold) & (data["total_kwh"] > mean_kwh * 1.15))
-        | (data["z_score"] >= z_threshold)
+    low_occupancy_high_load = (
+        (data["occupancy_pct"] <= occ_threshold)
+        & (data["total_kwh"] > mean_kwh * 1.15)
+    )
+    high_z_score = data["z_score"] >= z_threshold
+    data["low_occupancy_threshold_pct"] = occ_threshold
+    data["low_occupancy_load_threshold_kwh"] = mean_kwh * 1.15
+    data["z_score_threshold"] = z_threshold
+    data["is_anomaly"] = low_occupancy_high_load | high_z_score
+    data["trigger_reason"] = np.select(
+        [
+            low_occupancy_high_load & high_z_score,
+            low_occupancy_high_load,
+            high_z_score,
+        ],
+        [
+            "Low occupancy with high energy use; high z-score",
+            "Low occupancy with high energy use",
+            "High z-score",
+        ],
+        default="",
     )
     anomalies = data[data["is_anomaly"]].sort_values("total_kwh", ascending=False).copy()
     anomalies["severity"] = np.where(

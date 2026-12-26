@@ -19,3 +19,15 @@
 5. **High-Risk / Human-in-the-Loop Escalation (Lab Zone)**
    - **Input:** Anomaly detected in `Floor 3 - Labs` or any `HIGH` severity event.
    - **Expected:** Validation agent flags `requires_human_approval = True` and prompts the Facility Manager to Approve or Defer before execution.
+
+6. **Anomaly Evidence**
+   - **Input:** A reading exceeds the low-occupancy/high-load rule or the z-score threshold.
+   - **Expected:** The anomaly table shows the measured value, the relevant threshold, and a reason identifying the rule that triggered.
+
+7. **Predicted vs. Measured Savings**
+   - **Input:** Baseline and post-action CSVs with the same zones and valid timestamps.
+   - **Expected:** The app compares predicted and observed average daily kWh overall and by zone, and can save the summary to SQLite.
+
+8. **Incompatible Measurement Periods**
+   - **Input:** Baseline and post-action CSVs with different zone sets.
+   - **Expected:** The app explains that the comparison requires matching zones and does not save a result.

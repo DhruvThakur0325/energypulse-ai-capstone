@@ -11,7 +11,7 @@ EnergyPulse AI is a multi-agent capstone prototype built with **Python** and **S
 `User -> EnergyCoordinator -> MonitoringAgent -> HVACOptimizationAgent -> SimulationValidationAgent -> Streamlit UI`
 
 - **MonitoringAgent (`agents/monitoring_agent.py`):** Scans energy data, calculates z-scores, and flags low-occupancy/high-load anomalies.
-- **HVACOptimizationAgent (`agents/hvac_agent.py`):** Maps anomalies to grounded efficiency rules and optionally calls Groq (`llama-3.1-8b-instant`) for an executive summary.
+- **HVACOptimizationAgent (`agents/hvac_agent.py`):** Maps anomalies to grounded efficiency rules and optionally calls Groq (`openai/gpt-oss-20b`) for an executive summary.
 - **SimulationValidationAgent (`agents/simulation_agent.py`):** Calculates energy, cost (₹), and CO₂ savings, then runs safety/guardrail validation checks.
 
 ## Quick Start
@@ -44,3 +44,20 @@ https://github.com/DhruvThakur0325/energypulse-ai-capstone
 
 ## Human-in-the-Loop Review
 - Flags lab zones and `HIGH` severity anomalies for Facility Manager approval before execution, with Approve and Reject/Defer controls persisting in session state.
+
+## Architecture & Guardrails
+
+```mermaid
+flowchart LR
+    A[CSV / Stress Preset] --> B[Monitoring Agent]
+    B --> C[Optimization Agent: Groq + ASHRAE Rules]
+    C --> D[Validation & HITL Gate]
+    D --> E[Audit Trail, CSV & Markdown Brief]
+    C -. fallback .-> F[Deterministic Rule Engine]
+```
+
+## Predicted vs. measured savings
+- The Validation & Human Review tab accepts separate baseline and post-action CSVs using the same required schema as the main upload.
+- Results compare average daily kWh overall and by zone; positive observed change means lower post-action use. This is a before/after comparison, not proof of causality.
+- Saving a comparison stores aggregate results, zone breakdowns, reviewer, and note in `data/savings_history.sqlite3`; raw meter readings are not copied to the database.
+- The SQLite history is local to this app instance. Use a hosted database for durable shared history when deploying to an environment with ephemeral local storage.
