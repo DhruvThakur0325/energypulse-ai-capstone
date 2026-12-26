@@ -31,6 +31,9 @@ See `tests/test_cases.md` for 5 realistic test scenarios covering normal usage, 
 ## Repository
 https://github.com/DhruvThakur0325/energypulse-ai-capstone
 
+## Live Demo
+Try the deployed app on Streamlit Community Cloud: https://energypulse-ai-capstone-7vavwrss9qsqck2fyqypyy.streamlit.app/
+
 ## Architecture & Optimization Modes
 - **Multi-Agent Workflow:** Monitoring & anomaly detection, `HVACOptimizationAgent`, validation guardrails, and workflow trace/memory in Streamlit.
 - **LLM + Grounded Rules:** Uses Groq (`openai/gpt-oss-20b`) with `max_tokens=1024` for executive recommendations, paired with ASHRAE/operational guidelines.
