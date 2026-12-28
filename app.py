@@ -5,7 +5,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from tools.energy_tools import load_energy_data
+from tools.energy_tools import is_energy_chat_question, load_energy_data
 from tools.savings_tracker import (
     DEFAULT_DB_PATH,
     compare_savings_periods,
@@ -386,6 +386,19 @@ def _apply_preset(base_df: pd.DataFrame, preset: str) -> pd.DataFrame:
     return df_p
 
 def _ask_energy_agent(question: str, context_summary: str, llm_lang: str, force_fallback: bool) -> str:
+    scope_messages = {
+        "English": "I can only help with EnergyPulse building-energy topics, such as anomalies, occupancy, HVAC, lighting, savings, CO2 impact, tariffs, and approval decisions.",
+        "Hindi": "मैं केवल EnergyPulse के भवन-ऊर्जा विषयों में मदद कर सकता हूँ, जैसे एनोमली, ऑक्यूपेंसी, HVAC, लाइटिंग, बचत, CO₂ प्रभाव, टैरिफ और स्वीकृति निर्णय।",
+        "Kannada": "ಅನಾಮಲಿ, ಆಕ್ಯುಪೆನ್ಸಿ, HVAC, ಲೈಟಿಂಗ್, ಉಳಿತಾಯ, CO₂ ಪರಿಣಾಮ, ಟ್ಯಾರಿಫ್ ಮತ್ತು ಅನುಮೋದನೆ ನಿರ್ಧಾರಗಳಂತಹ EnergyPulse ಕಟ್ಟಡ-ಶಕ್ತಿ ವಿಷಯಗಳಲ್ಲಿ ಮಾತ್ರ ನಾನು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ.",
+        "Gujarati": "હું માત્ર EnergyPulseના બિલ્ડિંગ-ઊર્જા વિષયો વિશે મદદ કરી શકું છું, જેમ કે ખામીઓ, ઓક્યુપન્સી, HVAC, લાઇટિંગ, બચત, CO₂ અસર, ટैरિફ અને મંજૂરી.",
+        "Tamil": "அனாமலி, பயன்பாடு, HVAC, ஒளி அமைப்பு, சேமிப்பு, CO₂ தாக்கம், கட்டண விவரம் மற்றும் ஒப்புதல் முடிவுகள் போன்ற EnergyPulse கட்டிட ஆற்றல் தலைப்புகளில் மட்டும் நான் உதவ முடியும்.",
+    }
+    if not is_energy_chat_question(question):
+        for language_name, message in scope_messages.items():
+            if language_name in llm_lang:
+                return f"**Scope limit:** {message}"
+        return f"**Scope limit:** {scope_messages['English']}"
+
     api_key = "" if force_fallback else _get_groq_api_key()
     if not api_key:
         return f"*(Deterministic Rule Engine Fallback — no API key)*\n\n{context_summary}"
@@ -401,7 +414,13 @@ def _ask_energy_agent(question: str, context_summary: str, llm_lang: str, force_
                     "You are EnergyPulse AI, a concise commercial building energy "
                     "optimization agent for India. Ground every answer in the "
                     "provided telemetry, use ₹ and kg CO₂, and flag Lab/HIGH-severity "
-                    f"actions for Facility Manager sign-off. Reply ONLY in {llm_lang}."
+                    "actions for Facility Manager sign-off. Answer only questions about "
+                    "building energy anomalies, occupancy, HVAC, lighting, equipment "
+                    "loads, savings, tariffs, CO2, optimization actions, reports, or "
+                    "approval decisions using the provided context. Do not answer "
+                    "unrelated general knowledge, coding, medical, legal, financial, "
+                    "weather, news, or personal questions. If a question is outside "
+                    f"this scope, politely refuse it. Reply ONLY in {llm_lang}. "
                 ),
             },
             {

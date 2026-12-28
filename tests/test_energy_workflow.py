@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from tools.energy_tools import detect_energy_anomalies
+from tools.energy_tools import detect_energy_anomalies, is_energy_chat_question
 from tools.savings_tracker import (
     compare_savings_periods,
     load_savings_history,
@@ -27,6 +27,17 @@ def _period(rows):
             "total_kwh",
         ],
     )
+
+
+class ChatScopeTests(unittest.TestCase):
+    def test_energy_question_is_in_scope(self):
+        self.assertTrue(is_energy_chat_question("Which zone has the highest HVAC anomaly?"))
+        self.assertTrue(is_energy_chat_question("Explain the monthly savings and CO2 impact"))
+
+    def test_off_topic_question_is_rejected(self):
+        self.assertFalse(is_energy_chat_question("Write Python code for a sorting algorithm"))
+        self.assertFalse(is_energy_chat_question("What will the weather be tomorrow?"))
+        self.assertFalse(is_energy_chat_question("Tell me a joke"))
 
 
 def _comparison_periods():

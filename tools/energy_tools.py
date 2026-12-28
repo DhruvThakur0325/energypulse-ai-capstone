@@ -2,6 +2,42 @@
 import pandas as pd
 import numpy as np
 
+
+ENERGY_CHAT_KEYWORDS = (
+    "energy", "energ", "power", "electric", "kwh", "kilowatt",
+    "anomal", "waste", "inefficien", "consumption", "load",
+    "occupancy", "occupied", "occup",
+    "hvac", "cooling", "setpoint", "temperature", "lighting", "light",
+    "zone", "floor", "lab", "building", "equipment", "plug load",
+    "tariff", "tod", "peak", "cost", "saving", "savings", "saved", "save",
+    "carbon", "co2", "emission",
+    "approval", "approve", "defer", "review", "reviewer",
+    "recommend", "optimization", "optimize", "action", "action plan",
+    "report", "summary", "summarize", "handoff", "hitr", "hitl",
+    "preset", "threshold", "z-score", "telemetry", "dataset", "data",
+    "baseline", "measured", "comparison", "simulate", "simulation",
+    "current", "latest", "result", "run", "context",
+)
+
+
+def is_energy_chat_question(question: str) -> bool:
+    """Return whether a chat question is within EnergyPulse's building-energy scope."""
+    normalized = str(question).strip().lower()
+    if not normalized:
+        return False
+
+    # Obvious off-topic requests should be rejected before reaching the LLM.
+    excluded_topics = (
+        "weather forecast", "news", "sports", "politics", "movie",
+        "song", "recipe", "cook", "joke", "programming", "python code",
+        "stock", "cryptocurrency", "medical", "doctor", "legal",
+        "write an essay", "write code",
+    )
+    if any(topic in normalized for topic in excluded_topics):
+        return False
+
+    return any(keyword in normalized for keyword in ENERGY_CHAT_KEYWORDS)
+
 # Indian commercial electricity tariff & CEA grid emission factor defaults
 DEFAULT_TARIFF_INR_PER_KWH = 8.50
 CO2_KG_PER_KWH = 0.71  # Approximate Indian grid emission factor (kg CO2/kWh)
