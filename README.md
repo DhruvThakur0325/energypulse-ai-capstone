@@ -32,7 +32,7 @@ See `tests/test_cases.md` for 5 realistic test scenarios covering normal usage, 
 https://github.com/DhruvThakur0325/energypulse-ai-capstone
 
 ## Live Demo
-Try the deployed app on Streamlit Community Cloud: https://energypulse-ai-capstone-7vavwrss9qsqck2fyqypyy.streamlit.app/
+Try the deployed app on Streamlit Community Cloud: https://energypulse-ai-capstone-7vavwrss9qsqckfyqypyy.streamlit.app/
 
 ## Architecture & Optimization Modes
 - **Multi-Agent Workflow:** Monitoring & anomaly detection, `HVACOptimizationAgent`, validation guardrails, and workflow trace/memory in Streamlit.
