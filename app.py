@@ -12,6 +12,7 @@ from tools.savings_tracker import (
     load_savings_history,
     save_savings_comparison,
 )
+from tools.voice_agent import transcribe_audio
 from agents.coordinator import EnergyCoordinator
 
 load_dotenv()
@@ -25,6 +26,80 @@ st.set_page_config(
 DEFAULT_TARIFF_INR = 8.50
 INDIA_CO2_KG_PER_KWH = 0.82
 GROQ_MODEL = "openai/gpt-oss-20b"
+VOICE_LANGUAGES = {
+    "English": ("en", "en-IN"),
+    "हिन्दी (Hindi)": ("hi", "hi-IN"),
+    "ಕನ್ನಡ (Kannada)": ("kn", "kn-IN"),
+    "ગુજરાતી (Gujarati)": ("gu", "gu-IN"),
+    "தமிழ் (Tamil)": ("ta", "ta-IN"),
+}
+
+VOICE_PLAYER = st.components.v2.component(
+    "energypulse_voice_player",
+    html='<button type="button"></button>',
+    css="""
+        button {
+            color: var(--st-text-color);
+            background: var(--st-secondary-background-color);
+            border: 1px solid var(--st-border-color);
+            border-radius: 0.5rem;
+            padding: 0.35rem 0.7rem;
+            font: inherit;
+            cursor: pointer;
+        }
+        button:hover {
+            border-color: var(--st-primary-color);
+        }
+        button:focus-visible {
+            outline: 2px solid var(--st-primary-color);
+            outline-offset: 2px;
+        }
+    """,
+    js="""\
+export default function(component) {
+    const { data, parentElement } = component;
+    const button = parentElement.querySelector("button");
+    if (!button) return;
+
+    const listenLabel = data.listen_label;
+    const setLabel = (label) => {
+        button.textContent = label;
+        button.setAttribute("aria-label", label);
+    };
+    setLabel(listenLabel);
+
+    let utterance = null;
+    button.onclick = () => {
+        if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+            setLabel(data.unsupported_label);
+            return;
+        }
+
+        if (window.speechSynthesis.speaking) {
+            window.speechSynthesis.cancel();
+            setLabel(listenLabel);
+            return;
+        }
+
+        utterance = new SpeechSynthesisUtterance(
+            String(data.text || "").replace(/[*_`#]/g, "")
+        );
+        utterance.lang = data.speech_language;
+        utterance.onend = () => setLabel(listenLabel);
+        utterance.onerror = () => setLabel(listenLabel);
+        setLabel(data.stop_label);
+        window.speechSynthesis.speak(utterance);
+    };
+
+    return () => {
+        button.onclick = null;
+        if (utterance && window.speechSynthesis && window.speechSynthesis.speaking) {
+            window.speechSynthesis.cancel();
+        }
+    };
+}
+""",
+)
 
 TRANSLATIONS = {
     "English": {
@@ -75,6 +150,13 @@ TRANSLATIONS = {
         "no_memory": "No approval decisions recorded yet in this session.",
         "chat_title": "Ask EnergyPulse AI (Telemetry-Grounded Copilot)",
         "chat_caption": "Answers are grounded in your latest multi-agent run, ToD tariff, and HITL guardrails.",
+        "voice_caption": "Use the microphone in the message box to ask by voice. Audio is sent to Groq for transcription; microphone access requires localhost or HTTPS.",
+        "voice_missing_api": "Voice input needs GROQ_API_KEY. Add it to your environment or Streamlit secrets, then try again.",
+        "voice_transcribing": "Transcribing audio...",
+        "voice_error": "Voice transcription failed.",
+        "voice_listen": "Listen to response",
+        "voice_stop": "Stop speaking",
+        "voice_unsupported": "Speech playback is unavailable in this browser.",
         "chat_placeholder": "Ask about anomalies, HVAC setpoints, CO₂ impact, or approvals...",
         "welcome": (
             "Hi! I'm **EnergyPulse AI**. Ask me which zone needs urgent HVAC/lighting "
@@ -130,6 +212,13 @@ TRANSLATIONS = {
         "no_memory": "इस सेशन में अभी तक कोई स्वीकृति दर्ज नहीं हुई है।",
         "chat_title": "EnergyPulse AI से पूछें (टेलीमेट्री आधारित कॉपिलॉट)",
         "chat_caption": "जवाब आपके ताज़ा रन, ToD टैरिफ और HITL गार्डरेल्स पर आधारित हैं।",
+        "voice_caption": "आवाज़ में पूछने के लिए संदेश बॉक्स का माइक्रोफ़ोन दबाएँ। ट्रांसक्रिप्शन के लिए ऑडियो Groq को भेजा जाएगा; माइक्रोफ़ोन हेतु localhost या HTTPS ज़रूरी है।",
+        "voice_missing_api": "आवाज़ इनपुट के लिए GROQ_API_KEY चाहिए। इसे environment या Streamlit secrets में जोड़ें।",
+        "voice_transcribing": "ऑडियो को टेक्स्ट में बदला जा रहा है...",
+        "voice_error": "आवाज़ ट्रांसक्रिप्शन विफल हुआ।",
+        "voice_listen": "जवाब सुनें",
+        "voice_stop": "बोलना रोकें",
+        "voice_unsupported": "इस ब्राउज़र में आवाज़ प्लेबैक उपलब्ध नहीं है।",
         "chat_placeholder": "गड़बड़ियों, HVAC सेटपॉइंट, CO₂ या स्वीकृति के बारे में पूछें...",
         "welcome": "नमस्ते! मैं **EnergyPulse AI** हूँ। ज़ोन प्राथमिकता, ToD बचत या हैंडऑफ़ नोट पूछें।",
         "llm_lang": "Hindi (Devanagari script, natural everyday tone)",
@@ -182,6 +271,13 @@ TRANSLATIONS = {
         "no_memory": "ಈ ಸೆಷನ್‌ನಲ್ಲಿ ಇನ್ನೂ ಯಾವುದೇ ಅನುಮೋದನೆ ನಿರ್ಧಾರಗಳು ದಾಖಲಾಗಿಲ್ಲ.",
         "chat_title": "EnergyPulse AI ಕೇಳಿ",
         "chat_caption": "ಉತ್ತರಗಳು ನಿಮ್ಮ ಇತ್ತೀಚಿನ ರನ್ ಮತ್ತು HITL ನಿಯಮಗಳನ್ನು ಆಧರಿಸಿವೆ.",
+        "voice_caption": "ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಲು ಸಂದೇಶ ಬಾಕ್ಸ್‌ನ ಮೈಕ್ರೊಫೋನ್ ಒತ್ತಿರಿ. ಲಿಪ್ಯಂತರಕ್ಕಾಗಿ ಆಡಿಯೊವನ್ನು Groq ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ; ಮೈಕ್ರೊಫೋನ್‌ಗೆ localhost ಅಥವಾ HTTPS ಅಗತ್ಯ.",
+        "voice_missing_api": "ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ GROQ_API_KEY ಅಗತ್ಯ. ಅದನ್ನು environment ಅಥವಾ Streamlit secrets ನಲ್ಲಿ ಸೇರಿಸಿ.",
+        "voice_transcribing": "ಆಡಿಯೊವನ್ನು ಲಿಪ್ಯಂತರಿಸಲಾಗುತ್ತಿದೆ...",
+        "voice_error": "ಧ್ವನಿ ಲಿಪ್ಯಂತರ ವಿಫಲವಾಗಿದೆ.",
+        "voice_listen": "ಉತ್ತರವನ್ನು ಆಲಿಸಿ",
+        "voice_stop": "ಮಾತು ನಿಲ್ಲಿಸಿ",
+        "voice_unsupported": "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಪ್ಲೇಬ್ಯಾಕ್ ಲಭ್ಯವಿಲ್ಲ.",
         "chat_placeholder": "ದೋಷಗಳು, HVAC, CO₂ ಅಥವಾ ಅನುಮೋದನೆ ಬಗ್ಗೆ ಕೇಳಿ...",
         "welcome": "ನಮಸ್ಕಾರ! ನಾನು **EnergyPulse AI**. ಜೋನ್ ಆದ್ಯತೆ ಅಥವಾ ₹ ಉಳಿತಾಯ ಕೇಳಿ.",
         "llm_lang": "Kannada (Kannada script, natural everyday tone)",
@@ -234,6 +330,13 @@ TRANSLATIONS = {
         "no_memory": "આ સેશનમાં હજુ સુધી કોઈ મંજૂરી નોંધાઈ નથી.",
         "chat_title": "EnergyPulse AI ને પૂછો",
         "chat_caption": "જવાબો તમારા તાજેતરના રન અને HITL નિયમો પર આધારિત છે.",
+        "voice_caption": "અવાજથી પૂછવા માટે સંદેશ બોક્સમાં માઇક્રોફોન દબાવો. ટ્રાન્સક્રિપ્શન માટે ઑડિયો Groq પર મોકલાશે; માઇક્રોફોન માટે localhost અથવા HTTPS જરૂરી છે.",
+        "voice_missing_api": "અવાજ ઇનપુટ માટે GROQ_API_KEY જરૂરી છે. તેને environment અથવા Streamlit secrets માં ઉમેરો.",
+        "voice_transcribing": "ઑડિયોનું લખાણ બનાવાઈ રહ્યું છે...",
+        "voice_error": "અવાજ ટ્રાન્સક્રિપ્શન નિષ્ફળ થયું.",
+        "voice_listen": "જવાબ સાંભળો",
+        "voice_stop": "બોલવાનું બંધ કરો",
+        "voice_unsupported": "આ બ્રાઉઝરમાં અવાજ પ્લેબેક ઉપલબ્ધ નથી.",
         "chat_placeholder": "ખામીઓ, HVAC, CO₂ અથવા મંજૂરી વિશે પૂછો...",
         "welcome": "નમસ્તે! હું **EnergyPulse AI** છું. ઝોન પ્રાથમિકતા અથવા ₹ બચત પૂછો.",
         "llm_lang": "Gujarati (Gujarati script, natural everyday tone)",
@@ -286,6 +389,13 @@ TRANSLATIONS = {
         "no_memory": "இந்த அமர்வில் இன்னும் ஒப்புதல் முடிவுகள் எதுவும் இல்லை.",
         "chat_title": "EnergyPulse AI-ஐ கேளுங்கள்",
         "chat_caption": "பதில்கள் உங்கள் சமீபத்திய ஓட்டம் மற்றும் HITL விதிகளை அடிப்படையாகக் கொண்டவை.",
+        "voice_caption": "குரலில் கேட்க செய்தி பெட்டியில் உள்ள மைக்ரோஃபோனை அழுத்தவும். உரையாக்கத்திற்கு ஆடியோ Groq-க்கு அனுப்பப்படும்; மைக்ரோஃபோனுக்கு localhost அல்லது HTTPS தேவை.",
+        "voice_missing_api": "குரல் உள்ளீட்டிற்கு GROQ_API_KEY தேவை. அதை environment அல்லது Streamlit secrets-இல் சேர்க்கவும்.",
+        "voice_transcribing": "ஆடியோ உரையாக்கப்படுகிறது...",
+        "voice_error": "குரல் உரையாக்கம் தோல்வியடைந்தது.",
+        "voice_listen": "பதிலைக் கேளுங்கள்",
+        "voice_stop": "பேச்சை நிறுத்து",
+        "voice_unsupported": "இந்த உலாவியில் குரல் ஒலிபரப்பு கிடைக்கவில்லை.",
         "chat_placeholder": "முரண்பாடுகள், HVAC, CO₂ அல்லது ஒப்புதல் குறித்து கேளுங்கள்...",
         "welcome": "வணக்கம்! நான் **EnergyPulse AI**. மண்டல முன்னுரிமை அல்லது ₹ சேமிப்பு கேளுங்கள்.",
         "llm_lang": "Tamil (Tamil script, natural everyday tone)",
@@ -980,38 +1090,86 @@ with tab4:
 with tab5:
     st.subheader(t["chat_title"])
     st.caption(t["chat_caption"])
+    st.caption(t["voice_caption"])
 
     if not st.session_state.chat_history:
         st.chat_message("assistant").markdown(t["welcome"])
 
-    for message in st.session_state.chat_history:
+    for message_index, message in enumerate(st.session_state.chat_history):
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
+            if message["role"] == "assistant":
+                VOICE_PLAYER(
+                    data={
+                        "text": message["content"],
+                        "speech_language": VOICE_LANGUAGES[selected_lang][1],
+                        "listen_label": t["voice_listen"],
+                        "stop_label": t["voice_stop"],
+                        "unsupported_label": t["voice_unsupported"],
+                    },
+                    key=f"voice_player_{message_index}",
+                )
 
     question = st.chat_input(
         placeholder=t["chat_placeholder"],
+        accept_audio=True,
+        audio_sample_rate=16000,
+        max_upload_size=25,
+        key="energy_chat_input",
     )
     if question:
-        st.session_state.chat_history.append({"role": "user", "content": question})
-        with st.chat_message("user"):
-            st.markdown(question)
+        user_question = question.text.strip()
+        if question.audio is not None:
+            api_key = _get_groq_api_key()
+            if not api_key:
+                st.error(t["voice_missing_api"])
+                user_question = ""
+            else:
+                try:
+                    with st.spinner(t["voice_transcribing"]):
+                        transcript = transcribe_audio(
+                            question.audio.getvalue(),
+                            VOICE_LANGUAGES[selected_lang][0],
+                            api_key,
+                        )
+                    user_question = "\n".join(
+                        part for part in (user_question, transcript) if part
+                    )
+                except Exception as exc:
+                    st.error(f"{t['voice_error']} ({type(exc).__name__}: {exc})")
+                    user_question = ""
 
-        top_zones = ", ".join(r["zone"] for r in recs[:5]) or "None"
-        context_summary = (
-            f"Preset: {preset}; anomaly count: {mon['anomaly_count']}; "
-            f"worst zone: {worst_zone}; affected zones: {top_zones}; "
-            f"kWh saved: {kwh_saved:.1f}; ₹ saved: {inr_saved:.2f}; "
-            f"monthly ₹ savings: {monthly_projected_inr:.2f}; "
-            f"CO₂ avoided: {co2_kg_saved:.1f} kg; effective tariff: "
-            f"₹{effective_tariff:.2f}/kWh; HITL approval required: "
-            f"{sim['human_approval_required']}"
-        )
-        answer = _ask_energy_agent(
-            question,
-            context_summary,
-            t["llm_lang"],
-            force_fallback,
-        )
-        st.session_state.chat_history.append({"role": "assistant", "content": answer})
-        with st.chat_message("assistant"):
-            st.markdown(answer)
+        if user_question:
+            st.session_state.chat_history.append({"role": "user", "content": user_question})
+            with st.chat_message("user"):
+                st.markdown(user_question)
+
+            top_zones = ", ".join(r["zone"] for r in recs[:5]) or "None"
+            context_summary = (
+                f"Preset: {preset}; anomaly count: {mon['anomaly_count']}; "
+                f"worst zone: {worst_zone}; affected zones: {top_zones}; "
+                f"kWh saved: {kwh_saved:.1f}; ₹ saved: {inr_saved:.2f}; "
+                f"monthly ₹ savings: {monthly_projected_inr:.2f}; "
+                f"CO₂ avoided: {co2_kg_saved:.1f} kg; effective tariff: "
+                f"₹{effective_tariff:.2f}/kWh; HITL approval required: "
+                f"{sim['human_approval_required']}"
+            )
+            answer = _ask_energy_agent(
+                user_question,
+                context_summary,
+                t["llm_lang"],
+                force_fallback,
+            )
+            st.session_state.chat_history.append({"role": "assistant", "content": answer})
+            with st.chat_message("assistant"):
+                st.markdown(answer)
+                VOICE_PLAYER(
+                    data={
+                        "text": answer,
+                        "speech_language": VOICE_LANGUAGES[selected_lang][1],
+                        "listen_label": t["voice_listen"],
+                        "stop_label": t["voice_stop"],
+                        "unsupported_label": t["voice_unsupported"],
+                    },
+                    key=f"voice_player_{len(st.session_state.chat_history) - 1}",
+                )

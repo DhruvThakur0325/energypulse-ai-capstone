@@ -1,10 +1,12 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
 from tools.energy_tools import detect_energy_anomalies, is_energy_chat_question
+from tools.voice_agent import transcribe_audio
 from tools.savings_tracker import (
     compare_savings_periods,
     load_savings_history,
@@ -38,6 +40,40 @@ class ChatScopeTests(unittest.TestCase):
         self.assertFalse(is_energy_chat_question("Write Python code for a sorting algorithm"))
         self.assertFalse(is_energy_chat_question("What will the weather be tomorrow?"))
         self.assertFalse(is_energy_chat_question("Tell me a joke"))
+
+
+class VoiceTranscriptionTests(unittest.TestCase):
+    @patch("tools.voice_agent.Groq")
+    def test_transcribes_recorded_wav_in_selected_language(self, groq_client):
+        groq_client.return_value.audio.transcriptions.create.return_value.text = (
+            "Which zone has the highest energy use?"
+        )
+
+        transcript = transcribe_audio(b"wav-data", "en", "test-api-key")
+
+        self.assertEqual(transcript, "Which zone has the highest energy use?")
+        groq_client.assert_called_once_with(api_key="test-api-key")
+        groq_client.return_value.audio.transcriptions.create.assert_called_once_with(
+            model="whisper-large-v3-turbo",
+            file=("voice-message.wav", b"wav-data", "audio/wav"),
+            language="en",
+            response_format="json",
+        )
+
+    def test_rejects_empty_audio_before_calling_api(self):
+        with self.assertRaisesRegex(ValueError, "audio is empty"):
+            transcribe_audio(b"", "en", "test-api-key")
+
+    def test_rejects_missing_api_key_before_calling_api(self):
+        with self.assertRaisesRegex(ValueError, "GROQ_API_KEY"):
+            transcribe_audio(b"wav-data", "en", "")
+
+    @patch("tools.voice_agent.Groq")
+    def test_rejects_recordings_without_detected_speech(self, groq_client):
+        groq_client.return_value.audio.transcriptions.create.return_value.text = "  "
+
+        with self.assertRaisesRegex(ValueError, "No speech was detected"):
+            transcribe_audio(b"wav-data", "en", "test-api-key")
 
 
 def _comparison_periods():
