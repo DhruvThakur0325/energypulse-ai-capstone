@@ -26,7 +26,8 @@ See `tests/test_cases.md` for 5 realistic test scenarios covering normal usage, 
 
 ## Known Limitations & Future Enhancements
 - Uses a synthetic 7-day dataset by default (custom CSV upload is supported).
-- Future scope: Live IoT/BMS sensor ingestion via MQTT, weather API integration, and automated forecasting models.
+- The 24-hour forecast is a historical hour-of-day average, not a trained model or live sensor feed; see the forecast details below.
+- Future scope: Live IoT/BMS sensor ingestion via MQTT, weather API integration, and trained forecasting models.
 
 ## Repository
 https://github.com/DhruvThakur0325/energypulse-ai-capstone
@@ -39,6 +40,12 @@ Try the deployed app on Streamlit Community Cloud: https://energypulse-ai-capsto
 - **LLM + Grounded Rules:** Uses Groq (`openai/gpt-oss-20b`) with `max_tokens=1024` for executive recommendations, paired with ASHRAE/operational guidelines.
 - **Deterministic Fallback:** Automatically falls back to the rule engine if `GROQ_API_KEY` is unset or a request/response fails, logging the exception to stdout.
 - **Voice chat:** In the Ask EnergyPulse AI tab, use the microphone in the chat box to record a question. Groq Whisper transcribes it in the selected app language, and the grounded response includes a browser-native listen/stop control. Voice transcription requires `GROQ_API_KEY`; recorded audio is sent to Groq, while spoken playback uses the browser's available speech voices.
+
+## 24-hour Energy Forecast & Alerts
+- The Forecast & Alerts tab projects the next 24 hourly loads from average historical usage by zone and hour of day, using the active demo preset or uploaded CSV.
+- Projected cost uses the selected electricity tariff and ToD multiplier; projected CO₂ uses the app's India grid-emissions factor. These are estimates, not live readings or guarantees.
+- An alert is shown when a projected hourly total exceeds the dataset's historical 90th-percentile hourly load. The flagged-hour table also shows the highest-load zone for review; the forecast does not control building equipment.
+- A compact clock uses the browser's local timezone when available. The emergency control opens the device dialer for **India's general emergency number, 112**. It is not an electricity-board hotline and does not place calls automatically.
 
 ## Setup & Deployment
 1. Copy `.env.example` to `.env` and set `GROQ_API_KEY`.

@@ -1,11 +1,14 @@
 """EnergyPulse AI - Streamlit UI for Problem Statement #16."""
+import logging
 import os
 import sqlite3
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 from tools.energy_tools import is_energy_chat_question, load_energy_data
+from tools.forecasting import forecast_next_24_hours
 from tools.savings_tracker import (
     DEFAULT_DB_PATH,
     compare_savings_periods,
@@ -128,6 +131,22 @@ TRANSLATIONS = {
         "tab3": "✅ Validation & Human Review",
         "tab4": "🧠 Workflow Trace & Memory",
         "tab5": "💬 Ask EnergyPulse AI",
+        "tab6": "🔮 Forecast & Alerts",
+        "live_clock": "Local time",
+        "emergency_button": "Emergency help · 112",
+        "emergency_help": "India's general emergency number. This is not an electricity-board hotline; clicking opens your device's dialer.",
+        "forecast_title": "Next 24 Hours: Energy Forecast & Alerts",
+        "forecast_caption": "Projection from this dataset's average usage by hour of day. It is an estimate, not live sensor data.",
+        "forecast_energy": "Forecast energy (24h)",
+        "forecast_cost": "Forecast cost (24h)",
+        "forecast_carbon": "Forecast CO₂ (24h)",
+        "forecast_peak": "Peak forecast hour",
+        "forecast_chart": "Projected hourly load and historical 90th-percentile benchmark",
+        "forecast_hourly_series": "Projected load (kWh/hour)",
+        "forecast_alerts": "High-use alerts",
+        "forecast_no_alerts": "No forecast hour exceeds the dataset's historical 90th-percentile hourly load.",
+        "forecast_benchmark": "Historical 90th-percentile alert threshold",
+        "forecast_alert_count": "{count} projected hour(s) exceed the historical 90th-percentile load benchmark.",
         "hourly_title": "Hourly Energy Consumption vs. Occupancy",
         "heatmap_title": "Hour × Zone Anomaly Heatmap",
         "waste_title": "Detected Waste Anomalies",
@@ -190,6 +209,22 @@ TRANSLATIONS = {
         "tab3": "✅ जाँच और मानव समीक्षा",
         "tab4": "🧠 वर्कफ़्लो ट्रेस और मेमोरी",
         "tab5": "💬 EnergyPulse AI से पूछें",
+        "tab6": "🔮 पूर्वानुमान और अलर्ट",
+        "live_clock": "स्थानीय समय",
+        "emergency_button": "आपातकालीन सहायता · 112",
+        "emergency_help": "भारत का सामान्य आपातकालीन नंबर। यह बिजली बोर्ड की हेल्पलाइन नहीं है; क्लिक करने पर आपके डिवाइस का डायलर खुलेगा।",
+        "forecast_title": "अगले 24 घंटे: ऊर्जा पूर्वानुमान और अलर्ट",
+        "forecast_caption": "इस डेटासेट के घंटे के औसत उपयोग से अनुमान। यह लाइव सेंसर डेटा नहीं, केवल एक अनुमान है।",
+        "forecast_energy": "अनुमानित ऊर्जा (24 घंटे)",
+        "forecast_cost": "अनुमानित लागत (24 घंटे)",
+        "forecast_carbon": "अनुमानित CO₂ (24 घंटे)",
+        "forecast_peak": "सबसे अधिक अनुमानित घंटा",
+        "forecast_chart": "अनुमानित प्रति-घंटा लोड और ऐतिहासिक 90वाँ प्रतिशतक सीमा",
+        "forecast_hourly_series": "अनुमानित लोड (kWh/घंटा)",
+        "forecast_alerts": "अधिक उपयोग अलर्ट",
+        "forecast_no_alerts": "किसी अनुमानित घंटे का लोड ऐतिहासिक 90वें प्रतिशतक से अधिक नहीं है।",
+        "forecast_benchmark": "ऐतिहासिक 90वाँ प्रतिशतक अलर्ट सीमा",
+        "forecast_alert_count": "{count} अनुमानित घंटे ऐतिहासिक 90वें प्रतिशतक की सीमा से अधिक हैं।",
         "hourly_title": "प्रति घंटे ऊर्जा खपत बनाम ऑक्यूपेंसी",
         "heatmap_title": "घंटा × ज़ोन एनोमली हीटमैप",
         "waste_title": "ऊर्जा बर्बादी की गड़बड़ियाँ",
@@ -249,6 +284,22 @@ TRANSLATIONS = {
         "tab3": "✅ ಪರಿಶೀಲನೆ ಮತ್ತು ಮಾನವ ಅನುಮೋದನೆ",
         "tab4": "🧠 ವರ್ಕ್‌ಫ್ಲೋ ಟ್ರೇಸ್ ಮತ್ತು ಮೆಮೊರಿ",
         "tab5": "💬 EnergyPulse AI ಕೇಳಿ",
+        "tab6": "🔮 ಮುನ್ಸೂಚನೆ ಮತ್ತು ಎಚ್ಚರಿಕೆಗಳು",
+        "live_clock": "ಸ್ಥಳೀಯ ಸಮಯ",
+        "emergency_button": "ತುರ್ತು ಸಹಾಯ · 112",
+        "emergency_help": "ಭಾರತದ ಸಾಮಾನ್ಯ ತುರ್ತು ಸಂಖ್ಯೆ. ಇದು ವಿದ್ಯುತ್ ಮಂಡಳಿಯ ಸಹಾಯವಾಣಿ ಅಲ್ಲ; ಕ್ಲಿಕ್ ಮಾಡಿದರೆ ನಿಮ್ಮ ಸಾಧನದ ಡಯಲರ್ ತೆರೆಯುತ್ತದೆ.",
+        "forecast_title": "ಮುಂದಿನ 24 ಗಂಟೆಗಳು: ಶಕ್ತಿ ಮುನ್ಸೂಚನೆ ಮತ್ತು ಎಚ್ಚರಿಕೆಗಳು",
+        "forecast_caption": "ಈ ಡೇಟಾಸೆಟ್‌ನ ಗಂಟೆ-ಆಧಾರಿತ ಸರಾಸರಿ ಬಳಕೆಯಿಂದ ಅಂದಾಜು. ಇದು ಲೈವ್ ಸೆನ್ಸರ್ ಡೇಟಾ ಅಲ್ಲ.",
+        "forecast_energy": "ಅಂದಾಜು ಶಕ್ತಿ (24 ಗಂಟೆ)",
+        "forecast_cost": "ಅಂದಾಜು ವೆಚ್ಚ (24 ಗಂಟೆ)",
+        "forecast_carbon": "ಅಂದಾಜು CO₂ (24 ಗಂಟೆ)",
+        "forecast_peak": "ಅತಿ ಹೆಚ್ಚು ಬಳಕೆಯ ಮುನ್ಸೂಚಿತ ಗಂಟೆ",
+        "forecast_chart": "ಗಂಟೆಯ ಮುನ್ಸೂಚಿತ ಬಳಕೆ ಮತ್ತು ಐತಿಹಾಸಿಕ 90ನೇ ಪರ್ಸೆಂಟೈಲ್ ಮಿತಿ",
+        "forecast_hourly_series": "ಮುನ್ಸೂಚಿತ ಬಳಕೆ (kWh/ಗಂಟೆ)",
+        "forecast_alerts": "ಹೆಚ್ಚಿನ ಬಳಕೆಯ ಎಚ್ಚರಿಕೆಗಳು",
+        "forecast_no_alerts": "ಯಾವುದೇ ಮುನ್ಸೂಚಿತ ಗಂಟೆಯ ಬಳಕೆ ಐತಿಹಾಸಿಕ 90ನೇ ಪರ್ಸೆಂಟೈಲ್ ಮಿತಿಯನ್ನು ಮೀರಿಲ್ಲ.",
+        "forecast_benchmark": "ಐತಿಹಾಸಿಕ 90ನೇ ಪರ್ಸೆಂಟೈಲ್ ಎಚ್ಚರಿಕೆ ಮಿತಿ",
+        "forecast_alert_count": "{count} ಮುನ್ಸೂಚಿತ ಗಂಟೆಗಳು ಐತಿಹಾಸಿಕ 90ನೇ ಪರ್ಸೆಂಟೈಲ್ ಬಳಕೆಯ ಮಿತಿಯನ್ನು ಮೀರಿವೆ.",
         "hourly_title": "ಗಂಟೆಯ ಶಕ್ತಿ ಬಳಕೆ ಮತ್ತು ಆಕ್ಯುಪೆನ್ಸಿ",
         "heatmap_title": "ಗಂಟೆ × ಜೋನ್ ದೋಷ ಹೀಟ್‌ಮ್ಯಾಪ್",
         "waste_title": "ಪತ್ತೆಯಾದ ಶಕ್ತಿ ವ್ಯರ್ಥ ದೋಷಗಳು",
@@ -308,6 +359,22 @@ TRANSLATIONS = {
         "tab3": "✅ ચકાસણી અને માનવ સમીક્ષા",
         "tab4": "🧠 વર્કફ્લો ટ્રેસ અને મેમરી",
         "tab5": "💬 EnergyPulse AI ને પૂછો",
+        "tab6": "🔮 આગાહી અને ચેતવણીઓ",
+        "live_clock": "સ્થાનિક સમય",
+        "emergency_button": "કટોકટી સહાય · 112",
+        "emergency_help": "ભારતનો સામાન્ય ઇમરજન્સી નંબર. આ વીજળી બોર્ડની હેલ્પલાઇન નથી; ક્લિક કરવાથી તમારા ડિવાઇસનું ડાયલર ખુલશે.",
+        "forecast_title": "આગામી 24 કલાક: ઊર્જા આગાહી અને ચેતવણીઓ",
+        "forecast_caption": "આ ડેટાસેટના કલાકવાર સરેરાશ વપરાશ પરથી અંદાજ. આ લાઇવ સેન્સર ડેટા નથી.",
+        "forecast_energy": "અંદાજિત ઊર્જા (24 કલાક)",
+        "forecast_cost": "અંદાજિત ખર્ચ (24 કલાક)",
+        "forecast_carbon": "અંદાજિત CO₂ (24 કલાક)",
+        "forecast_peak": "વપરાશનો સૌથી ઊંચો અંદાજિત કલાક",
+        "forecast_chart": "કલાકવાર અંદાજિત લોડ અને ઐતિહાસિક 90મો પર્સેન્ટાઇલ માપદંડ",
+        "forecast_hourly_series": "અંદાજિત લોડ (kWh/કલાક)",
+        "forecast_alerts": "વધુ વપરાશની ચેતવણીઓ",
+        "forecast_no_alerts": "કોઈ અંદાજિત કલાકનો લોડ ઐતિહાસિક 90મા પર્સેન્ટાઇલથી વધારે નથી.",
+        "forecast_benchmark": "ઐતિહાસિક 90મો પર્સેન્ટાઇલ ચેતવણી થ્રેશોલ્ડ",
+        "forecast_alert_count": "{count} અંદાજિત કલાકો ઐતિહાસિક 90મા પર્સેન્ટાઇલ લોડ માપદંડથી વધારે છે.",
         "hourly_title": "કલાકદીઠ ઊર્જા વપરાશ અને ઓક્યુપન્સી",
         "heatmap_title": "કલાક × ઝોન ખામી હીટમેપ",
         "waste_title": "ઊર્જા વ્યયની ખામીઓ",
@@ -367,6 +434,22 @@ TRANSLATIONS = {
         "tab3": "✅ சரிபார்ப்பு & மனித ஒப்புதல்",
         "tab4": "🧠 பணிப்பாய்வு & நினைவகம்",
         "tab5": "💬 EnergyPulse AI-ஐ கேளுங்கள்",
+        "tab6": "🔮 கணிப்பு & எச்சரிக்கைகள்",
+        "live_clock": "உள்ளூர் நேரம்",
+        "emergency_button": "அவசர உதவி · 112",
+        "emergency_help": "இந்தியாவின் பொதுவான அவசர எண். இது மின்சார வாரிய உதவி எண் அல்ல; கிளிக் செய்தால் உங்கள் சாதனத்தின் டயலர் திறக்கும்.",
+        "forecast_title": "அடுத்த 24 மணிநேரம்: ஆற்றல் கணிப்பு & எச்சரிக்கைகள்",
+        "forecast_caption": "இந்த தரவுத்தொகுப்பின் மணிநேர சராசரி பயன்பாட்டை அடிப்படையாகக் கொண்ட கணிப்பு. இது நேரடி சென்சார் தரவு அல்ல.",
+        "forecast_energy": "கணிக்கப்பட்ட ஆற்றல் (24 மணி)",
+        "forecast_cost": "கணிக்கப்பட்ட செலவு (24 மணி)",
+        "forecast_carbon": "கணிக்கப்பட்ட CO₂ (24 மணி)",
+        "forecast_peak": "அதிகபட்ச கணிக்கப்பட்ட மணிநேரம்",
+        "forecast_chart": "மணிநேர கணிக்கப்பட்ட பயன்பாடு மற்றும் வரலாற்று 90வது சதவீத வரம்பு",
+        "forecast_hourly_series": "கணிக்கப்பட்ட பயன்பாடு (kWh/மணி)",
+        "forecast_alerts": "அதிக பயன்பாட்டு எச்சரிக்கைகள்",
+        "forecast_no_alerts": "எந்த கணிக்கப்பட்ட மணிநேரமும் வரலாற்று 90வது சதவீத பயன்பாட்டு வரம்பை மீறவில்லை.",
+        "forecast_benchmark": "வரலாற்று 90வது சதவீத எச்சரிக்கை வரம்பு",
+        "forecast_alert_count": "{count} கணிக்கப்பட்ட மணிநேரங்கள் வரலாற்று 90வது சதவீத பயன்பாட்டு வரம்பை மீறுகின்றன.",
         "hourly_title": "மணிநேர ஆற்றல் நுகர்வு மற்றும் பயன்பாடு",
         "heatmap_title": "மணி × மண்டல முரண்பாடு ஹீட்மேப்",
         "waste_title": "கண்டறியப்பட்ட ஆற்றல் விரயங்கள்",
@@ -570,6 +653,35 @@ def _style_severity(val: str) -> str:
     return "background-color: rgba(16, 185, 129, 0.18); color: #a7f3d0; font-weight: 600;"
 
 
+def _browser_local_now() -> datetime:
+    timezone_name = st.context.timezone
+    if timezone_name:
+        try:
+            return datetime.now(ZoneInfo(timezone_name))
+        except ZoneInfoNotFoundError as exc:
+            logging.warning(
+                "Browser timezone %r is unavailable; using server local time: %s",
+                timezone_name,
+                exc,
+            )
+    return datetime.now().astimezone()
+
+
+@st.fragment(run_every="1s")
+def _live_clock_banner() -> None:
+    now = _browser_local_now()
+    with st.container(horizontal=True, vertical_alignment="center", border=True):
+        st.caption(f"{t['live_clock']}: {now.strftime('%A, %d %B %Y · %H:%M:%S')}")
+        st.link_button(
+            t["emergency_button"],
+            url="tel:112",
+            type="primary",
+            icon=":material/emergency:",
+            help=t["emergency_help"],
+            key="emergency_call_112",
+        )
+
+
 with st.sidebar:
     selected_lang = st.selectbox("Language / भाषा", list(TRANSLATIONS.keys()), index=0)
     t = TRANSLATIONS[selected_lang]
@@ -603,6 +715,8 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+_live_clock_banner()
 
 try:
     raw_df = load_energy_data(uploaded_file) if uploaded_file is not None else load_energy_data("data/building_energy_logs.csv")
@@ -701,7 +815,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([t["tab1"], t["tab2"], t["tab3"], t["tab4"], t["tab5"]])
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+    t["tab1"], t["tab2"], t["tab3"], t["tab4"], t["tab5"], t["tab6"],
+])
 anomalies_df = mon["anomalies_df"]
 recs = opt.get("recommendations", [])
 
@@ -1173,3 +1289,86 @@ with tab5:
                     },
                     key=f"voice_player_{len(st.session_state.chat_history) - 1}",
                 )
+
+with tab6:
+    st.subheader(t["forecast_title"])
+    st.caption(t["forecast_caption"])
+
+    try:
+        forecast, historical_p90_kwh = forecast_next_24_hours(
+            df,
+            tariff_inr=effective_tariff,
+            co2_kg_per_kwh=INDIA_CO2_KG_PER_KWH,
+            now=_browser_local_now(),
+        )
+    except ValueError as exc:
+        st.error(f"Could not generate the energy forecast: {exc}")
+    else:
+        peak_hour = forecast.loc[forecast["predicted_kwh"].idxmax()]
+        energy_col, cost_col, carbon_col, peak_col = st.columns(4)
+        energy_col.metric(t["forecast_energy"], f"{forecast['predicted_kwh'].sum():,.1f} kWh")
+        cost_col.metric(t["forecast_cost"], f"₹{forecast['predicted_cost_inr'].sum():,.0f}")
+        carbon_col.metric(t["forecast_carbon"], f"{forecast['predicted_co2_kg'].sum():,.1f} kg")
+        peak_col.metric(
+            t["forecast_peak"],
+            f"{peak_hour['predicted_kwh']:,.1f} kWh",
+            delta=pd.Timestamp(peak_hour["timestamp"]).strftime("%a %d %b %H:%M"),
+            delta_color="off",
+        )
+        st.caption(
+            f"{t['forecast_benchmark']}: {historical_p90_kwh:,.1f} kWh/hour. "
+            "Alerts flag forecast hours above this dataset-derived benchmark."
+        )
+
+        chart_data = forecast[["timestamp", "predicted_kwh"]].copy()
+        chart_data["hour"] = chart_data["timestamp"].dt.strftime("%a %d %b %H:%M")
+        chart_data["historical_p90_kwh"] = historical_p90_kwh
+        st.echarts_chart(
+            {
+                "legend": {},
+                "tooltip": {"trigger": "axis"},
+                "dataset": {"source": chart_data[["hour", "predicted_kwh", "historical_p90_kwh"]]},
+                "xAxis": {"type": "category", "axisLabel": {"rotate": 35}},
+                "yAxis": {"type": "value", "name": "kWh/hour"},
+                "series": [
+                    {
+                        "type": "line",
+                        "name": t["forecast_hourly_series"],
+                        "showSymbol": False,
+                        "encode": {"x": "hour", "y": "predicted_kwh"},
+                    },
+                    {
+                        "type": "line",
+                        "name": t["forecast_benchmark"],
+                        "showSymbol": False,
+                        "lineStyle": {"type": "dashed"},
+                        "encode": {"x": "hour", "y": "historical_p90_kwh"},
+                    },
+                ],
+            },
+            alt=t["forecast_chart"],
+        )
+
+        st.subheader(t["forecast_alerts"])
+        alerts = forecast.loc[forecast["alert"]].copy()
+        if alerts.empty:
+            st.success(t["forecast_no_alerts"])
+        else:
+            st.warning(t["forecast_alert_count"].format(count=len(alerts)))
+            alerts["Time"] = alerts["timestamp"].dt.strftime("%a %d %b %H:%M")
+            st.dataframe(
+                alerts[["Time", "predicted_kwh", "predicted_cost_inr", "predicted_co2_kg", "top_zone"]]
+                .rename(columns={
+                    "predicted_kwh": "Projected kWh",
+                    "predicted_cost_inr": "Projected cost (₹)",
+                    "predicted_co2_kg": "Projected CO₂ (kg)",
+                    "top_zone": "Highest-load zone",
+                }),
+                width="stretch",
+                hide_index=True,
+                alt="Projected hours exceeding the historical load benchmark, with the highest-load zone",
+            )
+            st.info(
+                "Review occupancy and equipment schedules in the flagged zone before taking action. "
+                "This forecast does not control building equipment."
+            )

@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from tools.energy_tools import detect_energy_anomalies, is_energy_chat_question
+from tools.forecasting import forecast_next_24_hours
 from tools.voice_agent import transcribe_audio
 from tools.savings_tracker import (
     compare_savings_periods,
@@ -113,6 +114,56 @@ class AnomalyEvidenceTests(unittest.TestCase):
         anomalies = detect_energy_anomalies(df)
 
         self.assertIn("High z-score", anomalies["trigger_reason"].tolist())
+
+
+class EnergyForecastTests(unittest.TestCase):
+    def test_forecast_uses_zone_hour_averages_and_calculates_cost_and_carbon(self):
+        readings = _period([
+            ("2026-01-01 09:00", "Office", 10, 20, 24, 6, 2, 2, 10),
+            ("2026-01-01 09:00", "Lobby", 10, 20, 24, 2, 1, 1, 4),
+            ("2026-01-02 09:00", "Office", 10, 20, 24, 8, 2, 4, 14),
+            ("2026-01-02 09:00", "Lobby", 10, 20, 24, 1, 1, 0, 2),
+        ])
+
+        forecast, historical_p90 = forecast_next_24_hours(
+            readings, tariff_inr=10, co2_kg_per_kwh=0.82,
+            now=pd.Timestamp("2026-01-03 08:35"),
+        )
+
+        first_hour = forecast.iloc[0]
+        self.assertEqual(len(forecast), 24)
+        self.assertEqual(first_hour["timestamp"], pd.Timestamp("2026-01-03 09:00"))
+        self.assertEqual(first_hour["predicted_kwh"], 15)
+        self.assertEqual(first_hour["predicted_cost_inr"], 150)
+        self.assertAlmostEqual(first_hour["predicted_co2_kg"], 12.3)
+        self.assertEqual(first_hour["top_zone"], "Office")
+        self.assertEqual(historical_p90, 15.8)
+
+    def test_forecast_alerts_when_projection_exceeds_historic_p90(self):
+        readings = _period([
+            (f"2026-01-{day:02} 01:00", "Office", 10, 20, 24, 10, 0, 0, 10)
+            for day in range(1, 10)
+        ] + [
+            ("2026-01-10 02:00", "Office", 10, 20, 24, 100, 0, 0, 100),
+        ])
+
+        forecast, historical_p90 = forecast_next_24_hours(
+            readings, tariff_inr=8.5, co2_kg_per_kwh=0.82,
+            now=pd.Timestamp("2026-01-10 01:00"),
+        )
+        high_hour = forecast.loc[forecast["timestamp"].dt.hour == 2].iloc[0]
+
+        self.assertAlmostEqual(historical_p90, 19)
+        self.assertEqual(high_hour["predicted_kwh"], 100)
+        self.assertTrue(high_hour["alert"])
+
+    def test_forecast_rejects_data_without_valid_energy_readings(self):
+        readings = _period([
+            ("not-a-date", "Office", 10, 20, 24, 1, 1, 1, -1),
+        ])
+
+        with self.assertRaisesRegex(ValueError, "valid timestamps"):
+            forecast_next_24_hours(readings, tariff_inr=8.5, co2_kg_per_kwh=0.82)
 
 
 class MeasuredSavingsTests(unittest.TestCase):
